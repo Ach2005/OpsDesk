@@ -2,6 +2,10 @@
 
 OpsDesk is a support ticket dashboard. A signed-in user can create, inspect, edit and delete their own tickets. Charts and summary cards cover all accessible tickets while filters affect only the table.
 
+Live application: https://opsdesk-client.vercel.app  
+Backend API: https://opsdesk-u4ec.onrender.com  
+Health check: https://opsdesk-u4ec.onrender.com/health
+
 ## Local development
 
 Use Node.js 22 or newer with npm workspaces and a running development MongoDB instance. The assessment checks ran on Windows with Node 26.14.0. Run these PowerShell commands from the checkout.
@@ -77,7 +81,14 @@ Local assessment results
 - The client production build passed TypeScript checking and Vite bundling. Vite warned that the JavaScript bundle exceeded 500 kB after minification.
 - Manual browser verification covered registration, login, logout, session restoration, ticket creation, viewing, editing, deletion, filtering and dashboard counts.
 
-These checks ran locally. No deployment or production testing took place.
+Production deployment and verification
+
+- Frontend deployed successfully on Vercel: https://opsdesk-client.vercel.app
+- Backend deployed successfully on Render: https://opsdesk-u4ec.onrender.com
+- MongoDB Atlas configured as the production database.
+- Production health endpoint verified: https://opsdesk-u4ec.onrender.com/health
+- Live browser checks covered registration, login, logout, session restoration after refresh, ticket creation, viewing, editing, deletion, filtering and dashboard statistics.
+- A second account was used to verify ticket ownership and access restrictions.
 
 ```powershell
 npm.cmd test
@@ -99,10 +110,20 @@ This starts a separate mongod with a fresh temporary directory and random loopba
 
 ## Hosting
 
-Build the client with the production VITE_API_URL set before running `npm.cmd run build`. Publish client/dist. For Vercel use client as the project root so vercel.json handles direct navigation to SPA routes. Run the API from the repository root with `npm.cmd start` after installing dependencies and setting the production variables above. Provide HTTPS, restrict MongoDB access and check /api/health, registration, reload and logout in a browser. Keep all secrets out of Vite variables.
+The production frontend is hosted on Vercel, the backend on Render and the database on MongoDB Atlas.
+
+- Frontend: https://opsdesk-client.vercel.app
+- Backend: https://opsdesk-u4ec.onrender.com
+- Database: MongoDB Atlas, `opsdesk` database on `CakeUpCluster`.
+
+The Vercel project uses `client` as its root directory and publishes `dist`. The production `VITE_API_URL` is set to `https://opsdesk-u4ec.onrender.com/api`. Render runs the API from the repository root using `npm install` and `npm start`. Its production environment variables are `NODE_ENV`, `JWT_SECRET`, `MONGO_URI` and `CLIENT_ORIGINS`. `CLIENT_ORIGINS` is set to the exact Vercel frontend origin.
+
+For a new deployment, build the client with the production VITE_API_URL set before running `npm.cmd run build`. Publish client/dist. For Vercel use client as the project root so vercel.json handles direct navigation to SPA routes. Run the API from the repository root with `npm.cmd start` after installing dependencies and setting the production variables above. Provide HTTPS, restrict MongoDB access and check /health, registration, reload and logout in a browser. Keep all secrets out of Vite variables.
 
 ## Assessment activity
 
 Work on `code0/opsdesk-assessment` started from the manual baseline `900eac4`. The changes replaced bearer storage with cookie sessions, scoped tickets and statistics by role and ownership, connected filters, converted the React application to TypeScript and added automated checks.
 
 The React 18 runtime currently uses React 19 type declarations, so type checking may accept APIs unavailable at runtime. The integration suite uses Node fetch because Supertest was unavailable. Browser checks were manual.
+
+The deployed application focuses on authenticated ticket management and role-based access control. It does not currently include a dedicated administrator dashboard or live-login monitoring interface.
