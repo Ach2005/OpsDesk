@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 
 const userSchema = new mongoose.Schema(
   {
+    role: { type: String, enum: ['user', 'admin'], default: 'user' },
     name: {
       type: String,
       required: [true, 'Name is required'],

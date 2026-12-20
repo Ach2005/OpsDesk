@@ -1,139 +1,34 @@
-
-import User from '../models/User.js';
 import jwt from 'jsonwebtoken';
+import User from '../models/User.js';
 
-const generateToken = (userId) => {
-  if (!process.env.JWT_SECRET) {
-    throw new Error('JWT_SECRET is not configured');
-  }
+function publicUser({ id, name, email, role }) {
+  return { id, name, email, role };
+}
 
-  return jwt.sign(
-    { id: userId },
-    process.env.JWT_SECRET,
-    { expiresIn: '1d' }
-  );
-};
+function authenticate(register) {
+  return async (req, res, next) => {
+    try {
+      const { name, email, password } = req.body ?? {};
+      if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
+          typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password) > 72 ||
+          (register && (typeof name !== 'string' || !name.trim())))
+        return res.status(400).json({ message: 'Check name, email and password (8 characters minimum, 72 bytes maximum)' });
 
-// REGISTER
-export const registerUser = async (req, res) => {
-  try {
-    const { name, email, password } = req.body;
+      const address = email.trim().toLowerCase();
+      const user = register
+        ? await User.create({ name, email: address, password })
+        : await User.findOne({ email: address }).select('+password');
+      if (!user || (!register && !(await user.comparePassword(password))))
+        return res.status(401).json({ message: 'Invalid credentials' });
 
-    if (!name?.trim() || !email?.trim() || !password) {
-      return res.status(400).json({
-        success: false,
-        message: 'Name, email and password are required',
-      });
-    }
+      const token = jwt.sign({ sub: user.id }, req.app.locals.secret, { expiresIn: '8h', audience: 'opsdesk-cookie' });
+      res.cookie('session', token, { ...req.app.locals.cookie, maxAge: 8 * 3600000 });
+      res.status(register ? 201 : 200).json({ success: true, user: publicUser(user) });
+    } catch (error) { next(error); }
+  };
+}
 
-    if (password.length < 8) {
-      return res.status(400).json({
-        success: false,
-        message: 'Password must contain at least 8 characters',
-      });
-    }
-
-    const normalizedEmail = email.trim().toLowerCase();
-
-    const existingUser = await User.findOne({
-      email: normalizedEmail,
-    });
-
-    if (existingUser) {
-      return res.status(409).json({
-        success: false,
-        message: 'An account with this email already exists',
-      });
-    }
-
-    const user = await User.create({
-      name: name.trim(),
-      email: normalizedEmail,
-      password,
-    });
-
-    const token = generateToken(user._id);
-
-    return res.status(201).json({
-      success: true,
-      message: 'Account created successfully',
-      token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-      },
-    });
-  } catch (error) {
-    if (error.code === 11000) {
-      return res.status(409).json({
-        success: false,
-        message: 'Email is already registered',
-      });
-    }
-
-    console.error('Registration error:', error);
-
-    return res.status(500).json({
-      success: false,
-      message: 'Registration failed',
-    });
-  }
-};
-
-// LOGIN
-export const loginUser = async (req, res) => {
-  try {
-    const { email, password } = req.body;
-
-    if (!email?.trim() || !password) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email and password are required',
-      });
-    }
-
-    const user = await User.findOne({
-      email: email.trim().toLowerCase(),
-    }).select('+password');
-
-    if (!user || !(await user.comparePassword(password))) {
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid email or password',
-      });
-    }
-
-    const token = generateToken(user._id);
-
-    return res.status(200).json({
-      success: true,
-      message: 'Login successful',
-      token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-      },
-    });
-  } catch (error) {
-    console.error('Login error:', error);
-
-    return res.status(500).json({
-      success: false,
-      message: 'Login failed',
-    });
-  }
-};
-
-// GET CURRENT LOGGED-IN USER
-export const getMe = async (req, res) => {
-  return res.status(200).json({
-    success: true,
-    user: {
-      id: req.user._id,
-      name: req.user.name,
-      email: req.user.email,
-    },
-  });
-};
+export const registerUser = authenticate(true);
+export const loginUser = authenticate(false);
+export const getMe = (req, res) => res.json({ success: true, user: publicUser(req.user) });
+export const logout = (req, res) => res.clearCookie('session', req.app.locals.cookie).sendStatus(204);

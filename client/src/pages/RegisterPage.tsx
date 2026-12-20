@@ -1,3 +1,4 @@
+import { errorMessage } from '../services/api';
 
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -16,7 +17,7 @@ export default function RegisterPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
 
@@ -36,7 +37,7 @@ export default function RegisterPage() {
       await register(form.name, form.email, form.password);
       navigate('/', { replace: true });
     } catch (err) {
-      setError(err.response?.data?.message || 'Registration failed. Please try again.');
+      setError(errorMessage(err) || 'Registration failed. Please try again.');
     } finally {
       setLoading(false);
     }

@@ -3,11 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --test test/opsdesk.test.js",
+    "test:integration": "cross-env OPSDESK_INTEGRATION=1 node --test test/opsdesk.test.js",
     "dev": "nodemon src/index.js",
     "start": "node src/index.js",
     "dev:prod": "cross-env NODE_ENV=production node src/index.js"
   },
   "dependencies": {
+    "cookie": "0.7.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.18.2",

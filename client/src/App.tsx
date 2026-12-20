@@ -1,8 +1,9 @@
+import type { Ticket, TicketForm, Stats } from './types';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ResponsiveContainer,
   PieChart,
@@ -16,9 +17,9 @@ import {
   YAxis,
   CartesianGrid,
 } from 'recharts';
-import api from './services/api';
+import api, { errorMessage } from './services/api';
 
-const emptyForm = {
+const emptyForm: TicketForm = {
   title: '',
   description: '',
   customerName: '',
@@ -45,11 +46,16 @@ const chartColors = ['#3B82F6', '#F59E0B', '#10B981'];
 const priorityChartColors = ['#94A3B8', '#3B82F6', '#F97316', '#EF4444'];
 
 function DashboardPage() {
+  const { logout } = useAuth();
   const [apiStatus, setApiStatus] = useState('checking');
-  const [tickets, setTickets] = useState([]);
-  const [allTickets, setAllTickets] = useState([]);
+  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [revision, refresh] = useState(0);
+  const [statsError, setStatsError] = useState('');
+  const [statsLoading, setStatsLoading] = useState(true);
 
-  const [stats, setStats] = useState({
+  const [stats, setStats] = useState<Stats>({
+    statuses: { Open: 0, 'In Progress': 0, Resolved: 0 },
+    priorities: { Low: 0, Medium: 0, High: 0, Critical: 0 },
     total: 0,
     open: 0,
     inProgress: 0,
@@ -62,49 +68,53 @@ function DashboardPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
+  const [category, setCategory] = useState('');
+  const [sort, setSort] = useState('newest');
 
   const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
-  const [viewingTicket, setViewingTicket] = useState(null);
+  const [viewingTicket, setViewingTicket] = useState<Ticket | null>(null);
 
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError('');
-
-      const params = {};
-      if (search.trim()) params.search = search.trim();
-      if (statusFilter) params.status = statusFilter;
-      if (priorityFilter) params.priority = priorityFilter;
-
-      const [filteredResponse, allResponse, statsResponse] =
-        await Promise.all([
-          api.get('/tickets', { params }),
-          api.get('/tickets'),
-          api.get('/dashboard/stats'),
-        ]);
-
-      setTickets(filteredResponse.data.data);
-      setAllTickets(allResponse.data.data);
-      setStats(statsResponse.data.data);
-      setApiStatus('connected');
-    } catch (err) {
-      console.error(err);
-      setApiStatus('error');
-      setError(
-        err.response?.data?.message ||
-        'Unable to load data. Check that the backend is running.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [search, statusFilter, priorityFilter]);
+  const loadData = () => refresh(value => value + 1);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+    setError('');
+    const params = {
+      sort, category: category || undefined, search: search.trim() || undefined,
+      status: statusFilter || undefined, priority: priorityFilter || undefined,
+    };
+    const timer = setTimeout(() => {
+      api.get<{ data: Ticket[] }>('/tickets', { params, signal }).then(response => {
+        if (signal.aborted) return;
+        setTickets(response.data.data);
+        setApiStatus('connected');
+      }).catch(() => {
+        if (signal.aborted) return;
+        setTickets([]);
+        setApiStatus('error');
+        setError('Unable to load tickets.');
+      }).finally(() => { if (!signal.aborted) setLoading(false); });
+    }, 200);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [search, statusFilter, priorityFilter, category, sort, revision]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setStatsLoading(true);
+    setStatsError('');
+    api.get<{ data: Stats }>('/dashboard/stats', { signal }).then(response => {
+      if (!signal.aborted) setStats(response.data.data);
+    }).catch(() => {
+      if (!signal.aborted) setStatsError('Unable to load statistics.');
+    }).finally(() => { if (!signal.aborted) setStatsLoading(false); });
+    return () => controller.abort();
+  }, [revision]);
 
   const openCreateForm = () => {
     setEditingId(null);
@@ -112,7 +122,7 @@ function DashboardPage() {
     setShowForm(true);
   };
 
-  const openEditForm = (ticket) => {
+  const openEditForm = (ticket: Ticket) => {
     setEditingId(ticket._id);
     setForm({
       title: ticket.title,
@@ -126,7 +136,7 @@ function DashboardPage() {
     setShowForm(true);
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     try {
@@ -142,17 +152,17 @@ function DashboardPage() {
       setShowForm(false);
       setEditingId(null);
       setForm(emptyForm);
-      await loadData();
+      loadData();
     } catch (err) {
       setError(
-        err.response?.data?.message || 'Unable to save ticket.'
+        errorMessage(err) || 'Unable to save ticket.'
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (id: string) => {
     const confirmed = window.confirm(
       'Are you sure you want to delete this ticket?'
     );
@@ -162,22 +172,22 @@ function DashboardPage() {
     try {
       setError('');
       await api.delete(`/tickets/${id}`);
-      await loadData();
+      loadData();
     } catch (err) {
       setError(
-        err.response?.data?.message || 'Unable to delete ticket.'
+        errorMessage(err) || 'Unable to delete ticket.'
       );
     }
   };
 
-  const handleChange = (e) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     setForm({
       ...form,
       [e.target.name]: e.target.value,
     });
   };
 
-  const formatDate = (date) => {
+  const formatDate = (date: string) => {
     if (!date) return 'Not available';
     const parsedDate = new Date(date);
 
@@ -186,40 +196,8 @@ function DashboardPage() {
       : parsedDate.toLocaleString();
   };
 
-  // Build chart data from ALL tickets, not filtered tickets.
-  const statusData = [
-    {
-      name: 'Open',
-      value: allTickets.filter((t) => t.status === 'Open').length,
-    },
-    {
-      name: 'In Progress',
-      value: allTickets.filter((t) => t.status === 'In Progress').length,
-    },
-    {
-      name: 'Resolved',
-      value: allTickets.filter((t) => t.status === 'Resolved').length,
-    },
-  ];
-
-  const priorityData = [
-    {
-      name: 'Low',
-      count: allTickets.filter((t) => t.priority === 'Low').length,
-    },
-    {
-      name: 'Medium',
-      count: allTickets.filter((t) => t.priority === 'Medium').length,
-    },
-    {
-      name: 'High',
-      count: allTickets.filter((t) => t.priority === 'High').length,
-    },
-    {
-      name: 'Critical',
-      count: allTickets.filter((t) => t.priority === 'Critical').length,
-    },
-  ];
+  const statusData = Object.entries(stats.statuses).map(([name, value]) => ({ name, value }));
+  const priorityData = Object.entries(stats.priorities).map(([name, count]) => ({ name, count }));
 
   const statCards = [
     {
@@ -287,6 +265,7 @@ function DashboardPage() {
                   ? 'Connecting...'
                   : 'API Disconnected'}
             </span>
+            <button className="ml-3 text-blue-700" onClick={() => logout().catch(() => setError('Logout failed. Try again.'))}>Sign out</button>
           </div>
         </div>
       </header>
@@ -313,9 +292,9 @@ function DashboardPage() {
           </button>
         </div>
 
-        {error && (
+        {(error || statsError) && (
           <div className="mt-6 flex items-center justify-between rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-            <span>{error}</span>
+            <span>{error || statsError}</span>
             <button
               onClick={loadData}
               className="font-semibold underline"
@@ -325,7 +304,7 @@ function DashboardPage() {
           </div>
         )}
 
-        {/* Dashboard statistics */}
+        {statsLoading ? <p role="status">Loading statistics...</p> : statsError ? null : <>
         <section className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {statCards.map((card) => (
             <div
@@ -364,7 +343,7 @@ function DashboardPage() {
                 Distribution across ticket statuses
               </p>
 
-              {allTickets.length === 0 ? (
+              {stats.total === 0 ? (
                 <div className="flex h-72 items-center justify-center text-sm text-slate-400">
                   No ticket data available yet.
                 </div>
@@ -405,7 +384,7 @@ function DashboardPage() {
                 Number of tickets in each priority level
               </p>
 
-              {allTickets.length === 0 ? (
+              {stats.total === 0 ? (
                 <div className="flex h-72 items-center justify-center text-sm text-slate-400">
                   No ticket data available yet.
                 </div>
@@ -435,6 +414,8 @@ function DashboardPage() {
             </div>
           </div>
         </section>
+
+        </>}
 
         {/* Ticket management */}
         <section className="mt-8 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -486,6 +467,14 @@ function DashboardPage() {
                 <option value="High">High</option>
                 <option value="Critical">Critical</option>
               </select>
+              <select aria-label="Category filter" className={inputClass} value={category} onChange={e => setCategory(e.target.value)}>
+                <option value="">All categories</option>
+                <option>Technical</option><option>Billing</option><option>Account</option><option>General</option>
+              </select>
+              <select aria-label="Sort by creation date" className={inputClass} value={sort} onChange={e => setSort(e.target.value)}>
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+              </select>
             </div>
           </div>
 
@@ -493,7 +482,7 @@ function DashboardPage() {
             <div className="p-12 text-center text-sm text-slate-500">
               Loading tickets...
             </div>
-          ) : tickets.length === 0 ? (
+          ) : apiStatus === 'error' ? null : tickets.length === 0 ? (
             <div className="p-12 text-center">
               <p className="text-lg font-semibold text-slate-700">
                 No tickets found
@@ -617,6 +606,7 @@ function DashboardPage() {
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4 p-6">
+              {error && <p role="alert" className="text-red-700">{error}</p>}
               <div>
                 <label className="mb-1.5 block text-sm font-medium">
                   Ticket Title
@@ -890,7 +880,7 @@ function DashboardPage() {
   );
 }
 
-function ProtectedRoute({ children }) {
+function ProtectedRoute({ children }: React.PropsWithChildren) {
   const { user, loading } = useAuth();
 
   if (loading) {

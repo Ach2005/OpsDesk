@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 
 const ticketSchema = new mongoose.Schema(
   {
+    owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, immutable: true },
     title: {
       type: String,
       required: [true, 'Ticket title is required'],
@@ -29,6 +30,7 @@ const ticketSchema = new mongoose.Schema(
       required: [true, 'Customer email is required'],
       trim: true,
       lowercase: true,
+      maxlength: 254,
       match: [/^\S+@\S+\.\S+$/, 'Please enter a valid email'],
     },
 
@@ -55,10 +57,13 @@ const ticketSchema = new mongoose.Schema(
   }
 );
 
+ticketSchema.index({ owner: 1, createdAt: -1, _id: -1 });
 ticketSchema.index({ status: 1, createdAt: -1 });
 ticketSchema.index({ priority: 1 });
 ticketSchema.index({ category: 1 });
 
 const Ticket = mongoose.model('Ticket', ticketSchema);
+
+export const scope = user => user.role === 'admin' ? {} : { owner: user._id };
 
 export default Ticket;

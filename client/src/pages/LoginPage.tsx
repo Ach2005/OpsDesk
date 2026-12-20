@@ -1,3 +1,4 @@
+import { errorMessage } from '../services/api';
 
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -11,7 +12,7 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
     setLoading(true);
@@ -20,7 +21,7 @@ export default function LoginPage() {
       await login(form.email, form.password);
       navigate('/', { replace: true });
     } catch (err) {
-      setError(err.response?.data?.message || 'Login failed. Please try again.');
+      setError(errorMessage(err) || 'Login failed. Please try again.');
     } finally {
       setLoading(false);
     }

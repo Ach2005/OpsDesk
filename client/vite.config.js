@@ -6,9 +6,7 @@ export default defineConfig({
   server: {
     port: 5173,
     open: true,
-    cors: {
-      origin: true,
-      credentials: true,
-    },
+    strictPort: true,
+    cors: false,
   },
 });
