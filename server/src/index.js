@@ -4,6 +4,6 @@ import { start } from './startup.js';
 
 dotenv.config({ path: fileURLToPath(new URL('../.env', import.meta.url)) });
 start(process.env).catch(() => {
-  console.error('Startup failed. Check configuration, port and MongoDB connectivity.');
+  console.error("Startup failed:", error);
   process.exit(1);
 });
